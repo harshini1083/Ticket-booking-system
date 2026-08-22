@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ORGANISER
+  ADMIN
+}
+
+enum EventType {
+  MOVIE
+  CONCERT
+}
+
+enum EventSeatStatus {
+  AVAILABLE
+  HELD
+  BOOKED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+enum WaitlistStatus {
+  WAITING
+  OFFERED
+  FULFILLED
+  REMOVED
+}
+
+enum OfferStatus {
+  ACTIVE
+  ACCEPTED
+  EXPIRED
+}
+
+model User {
+  id              String       @id @default(uuid())
+  name            String
+  email           String       @unique
+  passwordHash    String
+  role            Role         @default(CUSTOMER)
+  createdAt       DateTime     @default(now())
+  events          Event[]      @relation("OrganiserEvents")
+  bookings        Booking[]
+  waitlists       Waitlist[]
+  waitlistOffers  WaitlistOffer[]
+}
+
+model Venue {
+  id          String         @id @default(uuid())
+  name        String
+  createdAt   DateTime       @default(now())
+  seats       Seat[]
+  categories  SeatCategory[]
+  events      Event[]
+}
+
+model SeatCategory {
+  id          String              @id @default(uuid())
+  name        String
+  venueId     String
+  venue       Venue               @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  seats       Seat[]
+  prices      EventCategoryPrice[]
+  waitlists   Waitlist[]
+  @@unique([venueId, name])
+}
+
+model Seat {
+  id          String       @id @default(uuid())
+  row         String
+  number      Int
+  venueId     String
+  categoryId  String
+  venue       Venue        @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  category    SeatCategory @relation(fields: [categoryId], references: [id])
+  eventSeats  EventSeat[]
+  @@unique([venueId, row, number])
+}
+
+model Event {
+  id          String              @id @default(uuid())
+  title       String
+  type        EventType
+  description String?
+  date        DateTime
+  venueId     String
+  organiserId String
+  venue       Venue               @relation(fields: [venueId], references: [id])
+  organiser   User                @relation("OrganiserEvents", fields: [organiserId], references: [id])
+  categoryPrices EventCategoryPrice[]
+  eventSeats  EventSeat[]
+  bookings    Booking[]
+  waitlists   Waitlist[]
+  createdAt   DateTime            @default(now())
+}
+
+model EventCategoryPrice {
+  id          String       @id @default(uuid())
+  eventId     String
+  categoryId  String
+  price       Decimal      @db.Decimal(10, 2)
+  event       Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  category    SeatCategory @relation(fields: [categoryId], references: [id])
+  @@unique([eventId, categoryId])
+}
+
+model EventSeat {
+  id            String           @id @default(uuid())
+  eventId       String
+  seatId        String
+  status        EventSeatStatus  @default(AVAILABLE)
+  holdToken     String?          
+  holdExpiresAt DateTime?
+  event         Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  seat          Seat             @relation(fields: [seatId], references: [id])
+  bookingSeats  BookingSeat[]
+  waitlistOffers WaitlistOffer[]
+  @@index([holdToken])
+}
+
+model Booking {
+  id          String        @id @default(uuid())
+  reference   String        @unique
+  eventId     String
+  customerId  String
+  totalAmount Decimal       @db.Decimal(10, 2)
+  status      BookingStatus @default(CONFIRMED)
+  createdAt   DateTime      @default(now())
+  cancelledAt DateTime?
+  event       Event         @relation(fields: [eventId], references: [id])
+  customer    User          @relation(fields: [customerId], references: [id])
+  seats       BookingSeat[]
+}
+
+model BookingSeat {
+  id          String     @id @default(uuid())
+  bookingId   String
+  eventSeatId String
+  booking     Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  eventSeat   EventSeat  @relation(fields: [eventSeatId], references: [id])
+  @@unique([bookingId, eventSeatId])
+}
+
+model Waitlist {
+  id          String         @id @default(uuid())
+  eventId     String
+  customerId  String
+  categoryId  String
+  status      WaitlistStatus @default(WAITING)
+  createdAt   DateTime       @default(now())
+  event       Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  customer    User           @relation(fields: [customerId], references: [id])
+  category    SeatCategory   @relation(fields: [categoryId], references: [id])
+  offer       WaitlistOffer?
+  @@index([eventId, categoryId, status, createdAt])
+}
+
+model WaitlistOffer {
+  id          String        @id @default(uuid())
+  waitlistId  String        @unique
+  eventSeatId String
+  customerId  String
+  token       String        @unique
+  expiresAt   DateTime
+  status      OfferStatus   @default(ACTIVE)
+  createdAt   DateTime      @default(now())
+  waitlist    Waitlist      @relation(fields: [waitlistId], references: [id], onDelete: Cascade)
+  eventSeat   EventSeat     @relation(fields: [eventSeatId], references: [id])
+  customer    User          @relation(fields: [customerId], references: [id])
+}
